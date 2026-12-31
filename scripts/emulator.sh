@@ -30,7 +30,8 @@ STATE="${EMU_STATE:-$ROOT/out/emulator}"
 DISK="$STATE/disk.img"
 PIDFILE="$STATE/qemu.pid"
 CONSOLE="$STATE/console.log"
-IMAGE_GZ="$ROOT/out/images/emulator/openwrt-${OPENWRT_VERSION}-supacudy-armsr-armv8-generic-ext4-combined-efi.img.gz"
+# EMU_IMAGE boots another image: the upgrade tests start from old releases.
+IMAGE_GZ="${EMU_IMAGE:-$ROOT/out/images/emulator/openwrt-${OPENWRT_VERSION}-supacudy-armsr-armv8-generic-ext4-combined-efi.img.gz}"
 
 # Shared by all instances: the public half is baked into the image.
 KEY="$ROOT/out/emulator/id_ed25519"

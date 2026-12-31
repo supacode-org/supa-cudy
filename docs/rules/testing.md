@@ -18,6 +18,7 @@
 | web-unit | `web/tests/unit/` | `svelte-check` type check, then components, state and utilities; zh-CN and en i18n keys complete and in sync | Node (Vitest + jsdom) |
 | web-e2e | `web/tests/e2e/`, run by `scripts/test-e2e.sh` | Every page across the matrix below | Playwright (Chromium) against the api test container |
 | emulator | `tests/emulator/` | A fresh QEMU VM of the full system with the emulated network ([docs/emulator.md](../emulator.md)): WAN, LAN clients over DHCP, Wi-Fi association, upstream hotspots visible to the router, UI reachable. Each feature area has a suite (`scenario`, `clients`, `lan`, `wireless`, `internet`, `tethering`, `failover`, `ports`, `dns`, `adguard`, `vpn`, `ovpn`, `tailscale`, `ddns`, `schedule`, `rescue`, `netmode`, `guard`, `system`); `system` runs last because it reboots the VM | QEMU (HVF on macOS, KVM or TCG on Linux; on CI a GitHub arm64 runner, with KVM where it has it; without acceleration every wait is ten times longer) |
+| upgrade | `tests/upgrade/` | Upgrading with "keep settings" from older releases to the current image: VPN files and logins, DNS, host names and the admin password are still there and work. From the previous release, the newest one minor version and three minor versions back, and the newest of the previous major version (`versions.sh`); while some of these do not exist, the newest other releases take their places. Releases before 0.5.2 do not keep OpenVPN files: they are told to before the upgrade, and one run without that checks that the loss is reported | QEMU, one VM per release; not on CI |
 | hardware | Checklists in `docs/hardware/` | Wi-Fi, Ethernet ports, USB, buttons and anything else only testable on a real device | Real TR3000, run manually |
 
 ### web-e2e matrix
@@ -34,8 +35,9 @@ Each combination checks: no horizontal scrolling, no missing i18n keys shown as 
 
 ## Running
 
-- `scripts/test.sh` is the single entry point. It runs lint → web-unit → web-build, then three chains in parallel (build-packages → build → api; web-e2e; emulator-image → emulator, the emulator suites split over two VMs), prints a summary and exits non-zero if anything fails.
+- `scripts/test.sh` is the single entry point. It runs lint → web-unit → web-build, then three chains in parallel (build-packages → build → api; web-e2e; emulator-image → emulator → upgrade, the emulator suites split over two VMs), prints a summary and exits non-zero if anything fails.
 - On GitHub Actions the emulator suites run in their own job on an arm64 runner (`EMULATOR_TESTS_ELSEWHERE=1` keeps them out of the main job), from an image built by an x86 job.
+- The upgrade tests build the emulator image of each older release from its tag once and keep it in `out/upgrade/`. They need the tags (`git fetch --tags`). Anything new that is stored outside `/etc/config` gets a check there.
 - While iterating, `tests/emulator/run.sh SUITE...` runs selected emulator suites on one VM; it does not replace the full run before a push.
 - Full logs for each category are written to `out/test-logs/`.
 - When adding a category, wire it into `scripts/test.sh` and update the table above in the same change.

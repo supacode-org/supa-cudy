@@ -9,6 +9,8 @@
 #
 # EMULATOR_TESTS_ELSEWHERE=1 builds the emulator image but leaves its tests
 # to another job: on CI they run on an arm64 runner (see .github/workflows).
+# The upgrade tests then do not run: they need images of older releases, which
+# would have to be built each time, and several VMs with acceleration.
 
 set -euo pipefail
 
@@ -18,7 +20,7 @@ RESULTS="$LOGS/results"
 rm -rf "$RESULTS"
 mkdir -p "$RESULTS"
 
-CATEGORIES=(lint web-deps web-unit web-build build-packages build api web-e2e emulator-image emulator)
+CATEGORIES=(lint web-deps web-unit web-build build-packages build api web-e2e emulator-image emulator upgrade)
 
 # Results go to files rather than variables because the last categories run
 # in background subshells.
@@ -57,16 +59,21 @@ emulator_chain() {
 		if ! passed build-packages; then
 			skip emulator-image "packages did not build"
 			skip emulator "packages did not build"
+			skip upgrade "packages did not build"
 			return
 		fi
 	fi
 	run emulator-image "$ROOT/scripts/emulator.sh" image
 	if [ -n "${EMULATOR_TESTS_ELSEWHERE:-}" ]; then
 		skip emulator "run in another CI job"
+		skip upgrade "only run where the VMs are accelerated, by the pre-push hook"
 	elif passed emulator-image; then
 		run emulator "$ROOT/tests/emulator/run.sh"
+		# Not at the same time: more VMs would upset the emulator suites' timing.
+		run upgrade "$ROOT/tests/upgrade/run.sh"
 	else
 		skip emulator "emulator image did not build"
+		skip upgrade "emulator image did not build"
 	fi
 }
 

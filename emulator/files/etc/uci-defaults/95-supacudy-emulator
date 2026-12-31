@@ -10,6 +10,9 @@
 # nothing looks like the developer's own networks: LAN 192.168.200.0/24,
 # everything else under 10.250.0.0/16 (see docs/emulator.md).
 
+# An upgrade that keeps settings runs this again on top of them.
+[ -n "$(uci -q get network.mgmt)" ] && exit 0
+
 lan_bridge="$(uci show network | sed -n "s/^network\.\(@device\[[0-9]*\]\)\.name='br-lan'$/\1/p")"
 lan_zone="$(uci show firewall | sed -n "s/^firewall\.\(@zone\[[0-9]*\]\)\.name='lan'$/\1/p")"
 
