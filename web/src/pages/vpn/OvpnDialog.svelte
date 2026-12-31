@@ -26,6 +26,7 @@
   const uid = $props.id();
   const formId = `ovpn-${uid}`;
   const editing = $derived(profile !== null);
+  const lost = $derived(profile?.config_missing ?? false);
 
   $effect(() => {
     if (!open) return;
@@ -41,13 +42,15 @@
     if (fileInput) fileInput.value = '';
   }
 
-  const problem = $derived(config ? ovpnProblem(config) : editing ? null : 'missing');
+  const problem = $derived(config ? ovpnProblem(config) : editing && !lost ? null : 'missing');
   const configError = $derived(
     problem === 'too_large' ? t('vpn.ovpn_too_large') : problem === 'no_remote' ? t('vpn.ovpn_no_remote') : null,
   );
   const nameError = $derived(name.trim() ? (name.length > 64 ? t('vpn.name_too_long') : null) : t('vpn.name_required'));
   const loginError = $derived(!username && password ? t('vpn.username_needed') : null);
-  const valid = $derived(!problem && !nameError && !loginError);
+  // The password was lost with the file; an empty one would be saved as is.
+  const passwordLost = $derived(lost && !!username && !password);
+  const valid = $derived(!problem && !nameError && !loginError && !passwordLost);
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -66,7 +69,11 @@
 
 <Dialog bind:open title={editing ? t('vpn.edit_profile', { name: profile?.name ?? '' }) : t('vpn.add_openvpn')}>
   <form id={formId} onsubmit={save}>
-    <p class="hint">{editing ? t('vpn.ovpn_keep') : t('vpn.ovpn_hint')}</p>
+    {#if lost}
+      <Banner kind="warning">{t('vpn.ovpn_missing_edit')}</Banner>
+    {:else}
+      <p class="hint">{editing ? t('vpn.ovpn_keep') : t('vpn.ovpn_hint')}</p>
+    {/if}
     <label class="area">
       <span>{t('vpn.config_text')}</span>
       <textarea bind:value={config} rows="8" spellcheck="false" autocomplete="off"></textarea>
@@ -93,7 +100,7 @@
       revealable
       bind:value={password}
       autocomplete="off"
-      placeholder={editing && profile?.username ? t('vpn.keep_key') : ''}
+      placeholder={editing && !lost && profile?.username ? t('vpn.keep_key') : ''}
       error={loginError}
     />
   </form>

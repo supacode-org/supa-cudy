@@ -269,6 +269,48 @@ test.describe('vpn', () => {
     expect(router.vpn.profiles[0]).toMatchObject({ name: 'Work', config: 'remote vpn.example.com 1194', password: 'old' });
   });
 
+  test('says when an OpenVPN file was lost and takes it again', async ({ page, router }, testInfo) => {
+    const m = messages(testInfo);
+    router.vpn.profiles.push({
+      id: 'cfg1', type: 'openvpn', name: 'Office', remote: 'vpn.example.com:1194', config: '',
+      username: 'alice', password: '', private_key: '', preshared_key: '',
+    });
+    Object.assign(router.vpn, { active: 'cfg1', kill_switch: true, reachable: false });
+    await page.reload();
+    const status = card(page, m.vpn.status);
+    await expect(status).toContainText(fill(m.vpn.ovpn_missing, { name: 'Office' }));
+    await expect(status.getByRole('alert')).toContainText(m.vpn.ovpn_missing_kill);
+    await expect(card(page, m.vpn.profiles)).toContainText(m.vpn.ovpn_missing_short);
+    await expectPageQuality(page);
+
+    await status.getByRole('button', { name: m.vpn.ovpn_import_again }).click();
+    const dialog = page.getByRole('dialog', { name: fill(m.vpn.edit_profile, { name: 'Office' }) });
+    await expect(dialog.getByText(m.vpn.ovpn_missing_edit)).toBeVisible();
+    const save = dialog.getByRole('button', { name: m.common.save });
+    await expect(save).toBeDisabled();
+    await dialog.getByLabel(m.vpn.config_text, { exact: true }).fill('client\nremote vpn.example.com 1194\n');
+    await expect(save).toBeDisabled();
+    await dialog.getByLabel(m.internet.password, { exact: true }).fill('s3cret');
+    await expectPageQuality(page);
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await expect(status.getByText(m.vpn.ovpn_missing_kill)).toBeHidden();
+    expect(router.vpn.profiles[0]).toMatchObject({ config: 'client\nremote vpn.example.com 1194\n', password: 's3cret' });
+  });
+
+  test('disconnects a profile whose file was lost and does not offer to connect it', async ({ page, router }, testInfo) => {
+    const m = messages(testInfo);
+    router.vpn.profiles.push({
+      id: 'cfg1', type: 'openvpn', name: 'Office', remote: 'vpn.example.com:1194', config: '',
+      username: '', password: '', private_key: '', preshared_key: '',
+    });
+    router.vpn.active = 'cfg1';
+    await page.reload();
+    await card(page, m.vpn.status).getByRole('button', { name: m.vpn.disconnect }).click();
+    await expect.poll(() => router.vpn.active).toBeNull();
+    await expect(card(page, m.vpn.profiles).getByRole('button', { name: m.vpn.connect, exact: true })).toBeDisabled();
+  });
+
   test('sends chosen websites and networks through the VPN', async ({ page, router }, testInfo) => {
     const m = messages(testInfo);
     await page.getByRole('radio', { name: m.vpn.route_selected }).check();

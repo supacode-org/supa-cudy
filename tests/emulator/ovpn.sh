@@ -45,6 +45,21 @@ eventually "the OpenVPN client stops" "! ip link show ovpnc && [ \"\$(uci get op
 check "the VPN's DNS servers are dropped again" \
 	"! uci -q get supacudy.vpn.pushed_dns && ! uci -q get dhcp.@dnsmasq[0].server | grep -q 10.250.31. &&
 	 ! uci -q get dhcp.@dnsmasq[0].noresolv"
+check "an upgrade that keeps settings keeps the profile's files" \
+	"sysupgrade -b /tmp/ovpn-backup.tgz && tar -tzf /tmp/ovpn-backup.tgz | grep -q \"etc/supacudy/ovpn/\$(cat /tmp/ovpn-id).ovpn\" &&
+	 tar -tzf /tmp/ovpn-backup.tgz | grep -q 'etc/supacudy/adguard.curl' && rm /tmp/ovpn-backup.tgz"
+check "a profile with its file is not reported as missing it" \
+	"[ \"\$(ubus call supacudy vpn_get | jsonfilter -e '@.profiles[0].config_missing')\" = false ]"
+# As after an upgrade from a version that did not keep them.
+check "a profile that lost its file says so" \
+	"mv /etc/supacudy/ovpn /tmp/ovpn-lost && [ \"\$(ubus call supacudy vpn_get | jsonfilter -e '@.profiles[0].config_missing')\" = true ]"
+check "it is not connected, which would only cut devices off" \
+	"ubus call supacudy vpn_connect \"{\\\"id\\\":\\\"\$(cat /tmp/ovpn-id)\\\"}\" | grep -q ovpn_missing && ! uci show supacudy.vpn | grep -q \"active='cfg\""
+check "it cannot be saved without importing the file again" \
+	"ubus call supacudy vpn_ovpn_set \"{\\\"id\\\":\\\"\$(cat /tmp/ovpn-id)\\\",\\\"name\\\":\\\"x\\\",\\\"config\\\":\\\"\\\",\\\"username\\\":\\\"\\\",\\\"password\\\":\\\"\\\"}\" | grep -q '\"field\": \"config\"' &&
+	 [ ! -e /etc/supacudy/ovpn ]"
+check "the profile works again with its file" \
+	"mv /tmp/ovpn-lost /etc/supacudy/ovpn && [ \"\$(ubus call supacudy vpn_get | jsonfilter -e '@.profiles[0].config_missing')\" = false ]"
 check "deleting the profile removes its files" \
 	"id=\$(cat /tmp/ovpn-id) && ubus call supacudy vpn_profile_delete \"{\\\"id\\\":\\\"\$id\\\"}\" | grep -q deleted &&
 	 ! ls /etc/supacudy/ovpn/\$id.* 2>/dev/null"

@@ -791,8 +791,8 @@ export class MockRouter {
 
   private vpnProfileView(p: (typeof this.vpn.profiles)[number]) {
     if (p.type === 'openvpn') {
-      const { config: _c, password: _p, ...rest } = p;
-      return rest;
+      const { config, password: _p, ...rest } = p;
+      return { ...rest, config_missing: !config };
     }
     const { private_key: _pk, preshared_key: psk, ...rest } = p;
     return { ...rest, type: 'wireguard', has_preshared_key: !!psk };
@@ -852,7 +852,7 @@ export class MockRouter {
     const unsafe = /^\s*(up|down|script-security|plugin)\b/m.exec(a.config);
     if (unsafe) return this.rejected('ovpn_unsafe', { directive: unsafe[1] });
     const remote = /^\s*remote\s+(\S+)(?:\s+(\d+))?/m.exec(a.config);
-    if (!existing && !remote) return this.rejected('profile_invalid', { field: 'config' });
+    if (!existing?.config && !remote) return this.rejected('profile_invalid', { field: 'config' });
     const id = existing?.id ?? `cfg${this.vpn.profiles.length + 1}`;
     const next = {
       id, type: 'openvpn', name: a.name,
@@ -874,7 +874,9 @@ export class MockRouter {
   }
 
   m_vpn_connect(a: Args) {
-    if (!this.vpn.profiles.some((p) => p.id === a.id)) return { status: NOT_FOUND };
+    const target = this.vpn.profiles.find((p) => p.id === a.id);
+    if (!target) return { status: NOT_FOUND };
+    if (target.type === 'openvpn' && !target.config) return this.rejected('ovpn_missing');
     this.vpn.active = a.id as string;
     return this.ok({ applied: true });
   }

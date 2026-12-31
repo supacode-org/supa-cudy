@@ -66,6 +66,8 @@ for f in etc/init.d/supacudy-rescue usr/libexec/supacudy/rescue-watch usr/libexe
 	www/cgi-bin/supacudy-login; do
 	check "base: $f is executable" is_exec supacudy-base "$f"
 done
+check "base: upgrades keep /etc/supacudy (OpenVPN files, AdGuard Home login)" \
+	grep -qx /etc/supacudy/ "$WORK/supacudy-base/data/lib/upgrade/keep.d/supacudy"
 check "base: ships the failover watcher" has_file supacudy-base usr/libexec/supacudy/failover.uc
 check "base: ships the login protection" has_file supacudy-base usr/libexec/supacudy/login-guard.uc
 for dep in conntrack ucode-mod-ubus; do

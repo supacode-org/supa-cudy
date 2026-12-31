@@ -523,7 +523,7 @@ describe('WireGuard configuration', () => {
 
   it('names the server of either profile type', async () => {
     const api = await load();
-    expect(api.profileServer({ id: 'a', type: 'openvpn', name: 'x', remote: 'vpn.example.com:1194', username: '' })).toBe('vpn.example.com:1194');
+    expect(api.profileServer({ id: 'a', type: 'openvpn', name: 'x', remote: 'vpn.example.com:1194', username: '', config_missing: false })).toBe('vpn.example.com:1194');
     expect(
       api.profileServer({
         id: 'b', type: 'wireguard', name: 'y', addresses: [], dns: [], mtu: 0, public_key: '', has_preshared_key: false,

@@ -6,7 +6,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=supacudy-base
-PKG_VERSION:=0.5.1
+PKG_VERSION:=0.5.2
 PKG_RELEASE:=1
 
 PKG_LICENSE:=Apache-2.0
@@ -64,6 +64,8 @@ define Package/supacudy-base/install
 	$(INSTALL_BIN) ./files/usr/libexec/supacudy/dhcp-probe $(1)/usr/libexec/supacudy/
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
 	$(INSTALL_DATA) ./files/etc/hotplug.d/net/30-supacudy-tethering $(1)/etc/hotplug.d/net/
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/supacudy $(1)/lib/upgrade/keep.d/
 	$(INSTALL_DIR) $(1)/www/cgi-bin
 	$(INSTALL_BIN) ./files/www/cgi-bin/supacudy-whoami $(1)/www/cgi-bin/
 	$(INSTALL_BIN) ./files/www/cgi-bin/supacudy-login $(1)/www/cgi-bin/

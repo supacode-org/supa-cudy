@@ -89,6 +89,12 @@ function as_list(v) {
 	return type(v) == 'array' ? v : (v ? [ v ] : []);
 }
 
+// Upgrades from versions before 0.5.2 lose the files but keep the profile.
+// A file without "remote" is one written after that loss.
+function ovpn_missing(id) {
+	return !match(readfile(`${OVPN_DIR}/${id}.ovpn`) ?? '', /(^|\n)[ \t]*remote[ \t]/);
+}
+
 function profile_view(s) {
 	if (s['.type'] == 'ovpn_profile')
 		return {
@@ -96,7 +102,8 @@ function profile_view(s) {
 			type: 'openvpn',
 			name: s.name ?? s['.name'],
 			remote: s.remote ?? '',
-			username: s.username ?? ''
+			username: s.username ?? '',
+			config_missing: ovpn_missing(s['.name'])
 		};
 	return {
 		id: s['.name'],
@@ -597,6 +604,9 @@ function vpn_connect(req) {
 	const kind = profile_type(cur, id);
 	if (!kind)
 		return req.error(NOT_FOUND);
+	// With the kill switch, connecting would only cut everyone off.
+	if (kind == 'openvpn' && ovpn_missing(id))
+		return fail('ovpn_missing');
 	const p = cur.get_all('supacudy', id);
 	ensure_vpn_section(cur);
 	ensure_zone(cur);
@@ -771,7 +781,7 @@ function vpn_ovpn_set(req) {
 	const creating = a.id == '';
 	if (!creating && cur.get('supacudy', a.id) != 'ovpn_profile')
 		return req.error(NOT_FOUND);
-	if (creating && a.config == '')
+	if (a.config == '' && (creating || ovpn_missing(a.id)))
 		return fail('profile_invalid', { field: 'config' });
 	if (a.username == '' && a.password != '')
 		return fail('profile_invalid', { field: 'username' });

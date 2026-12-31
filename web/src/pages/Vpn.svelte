@@ -65,6 +65,7 @@
 
   const active = $derived(vpn?.profiles.find((p) => p.id === vpn?.active) ?? null);
   const connected = $derived(!!active && !!vpn?.status.connected);
+  const lost = $derived(active?.type === 'openvpn' && active.config_missing);
   // OpenVPN carries every device; choosing devices needs WireGuard.
   const ovpnActive = $derived(active?.type === 'openvpn');
 
@@ -152,17 +153,25 @@
         <div>
           <strong>
             {connected ? t('vpn.connected', { name: active!.name })
+              : lost ? t('vpn.not_connected')
               : active ? t('vpn.connecting', { name: active.name })
                 : t('vpn.not_connected')}
           </strong>
           <span>
             {connected ? t('vpn.connected_hint')
+              : lost ? t('vpn.ovpn_missing', { name: active!.name })
               : active ? t('vpn.connecting_hint')
                 : t('vpn.not_connected_hint')}
           </span>
         </div>
       </div>
-      {#if active}
+      {#if active && lost}
+        {#if vpn.kill_switch}<Banner kind="error">{t('vpn.ovpn_missing_kill')}</Banner>{/if}
+        <div class="actions recover">
+          <Button icon="power" busy={busy === 'disconnect'} onclick={() => run('disconnect', disconnectVpn)}>{t('vpn.disconnect')}</Button>
+          <Button variant="primary" icon="upload" onclick={() => edit(active)}>{t('vpn.ovpn_import_again')}</Button>
+        </div>
+      {:else if active}
         <dl>
           <DataRow label={t('vpn.endpoint')}>{vpn.status.endpoint ?? profileServer(active)}</DataRow>
           <DataRow label={t('vpn.tunnel_address')}>{vpn.status.addresses.join(', ') || t('common.unavailable')}</DataRow>
@@ -251,12 +260,12 @@
               <span class="label">
                 <strong>{p.name}</strong>
                 <span>
-                  {p.type === 'openvpn' ? 'OpenVPN' : 'WireGuard'} · {profileServer(p)}{p.id === vpn.active ? ` · ${t('vpn.in_use')}` : ''}
+                  {p.type === 'openvpn' ? 'OpenVPN' : 'WireGuard'} · {profileServer(p)}{p.id === vpn.active ? ` · ${t('vpn.in_use')}` : ''}{p.type === 'openvpn' && p.config_missing ? ` · ${t('vpn.ovpn_missing_short')}` : ''}
                 </span>
               </span>
               <span class="buttons">
                 {#if p.id !== vpn.active}
-                  <Button variant="primary" busy={busy === `connect-${p.id}`} disabled={!!busy} onclick={() => run(`connect-${p.id}`, () => connectVpn(p.id))}>
+                  <Button variant="primary" busy={busy === `connect-${p.id}`} disabled={!!busy || (p.type === 'openvpn' && p.config_missing)} onclick={() => run(`connect-${p.id}`, () => connectVpn(p.id))}>
                     {t('vpn.connect')}
                   </Button>
                 {/if}
@@ -329,6 +338,10 @@
   .lead {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
+  }
+
+  .recover {
+    margin-top: var(--space-3);
   }
 
   dl {

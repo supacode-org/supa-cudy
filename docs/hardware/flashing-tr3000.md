@@ -94,6 +94,8 @@ mkdir -p ~/tr3000-backup && scp -O 'root@192.168.1.1:/tmp/bak/*' ~/tr3000-backup
 
 以后升级 Supa Cudy：在"维护"页上传新的 `*-squashfs-sysupgrade.bin` 即可。
 
+从 v0.5.1 或更早版本升级时，旧固件不会保留 OpenVPN 的配置文件和密码。先用 SSH 在路由器上运行一次 `echo /etc/supacudy/ >> /etc/sysupgrade.conf` 再升级；如果已经升级，在 VPN 页重新导入 `.ovpn` 文件。
+
 ## 救砖
 
 按严重程度从轻到重：

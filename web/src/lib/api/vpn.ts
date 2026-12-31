@@ -27,6 +27,8 @@ export interface OvpnProfile {
   /** First "remote" of the configuration, host:port. */
   remote: string;
   username: string;
+  /** The router lost the file, e.g. in an upgrade; it has to be imported again. */
+  config_missing: boolean;
 }
 
 export type VpnProfile = WgProfile | OvpnProfile;

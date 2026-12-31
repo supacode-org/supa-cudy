@@ -77,6 +77,7 @@ uhttpd ── /ubus ── rpcd（会话、ACL 权限）
 
 ## VPN 与 DNS
 
+- OpenVPN 的文件和密码在 `/etc/supacudy/ovpn/`，由 `/lib/upgrade/keep.d/supacudy` 在升级时随整个 `/etc/supacudy/` 保留。文件丢失时 `vpn_get` 给出 `config_missing`，界面提示重新导入，且不允许连接。
 - 全局模式 + 自动 DNS 时，dnsmasq 只用 VPN 配置的 DNS（WireGuard 配置里的；OpenVPN 文件里的 `dhcp-option DNS`，以及服务器连上后下发的，由 `/etc/hotplug.d/openvpn/30-supacudy-dns` 交给 `vpn-dns.uc`）。AdGuard Home 仍在最前面过滤。
 - 加密 DNS 的内置服务商都按 IP 访问：按域名访问要先发一次明文 DNS 查询，很多 VPN 出口会拦截，而 https-dns-proxy 查询超时后会直接退出。自定义地址可以用域名，此时用 223.5.5.5 和 119.29.29.29 解析它。
 - https-dns-proxy 的接口触发器会在 VPN 或出口断开时重新启动它。不用加密 DNS 时，它的配置里没有实例，且 `dnsmasq_config_update` 为 `-`，所以多余的启动不会改动 dnsmasq。
