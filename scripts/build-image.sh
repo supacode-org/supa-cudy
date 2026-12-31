@@ -49,12 +49,12 @@ OUT="$ROOT/out/images/$NAME"
 # Skip the slow ImageBuilder run when nothing that goes into the image has
 # changed. FORCE=1 rebuilds anyway.
 STAMP="$OUT/.inputs.sha256"
-# A profile with HOT_DEPLOY=1 (the emulator) gets the working tree's files
-# copied over the image before every test, so only the package metadata
-# (versions, dependencies) has to be current in the image itself.
+# A profile with HASH_SOURCES=1 (the emulator) looks at the package sources,
+# so scripts/test.sh can tell whether its image is current before the packages
+# are built.
 package_inputs() {
-	if [ -n "${HOT_DEPLOY:-}" ]; then
-		find packages -name Makefile -print0
+	if [ -n "${HASH_SOURCES:-}" ]; then
+		find packages -type f ! -name .DS_Store -print0
 	else
 		find out/packages -name '*.ipk' -print0
 	fi

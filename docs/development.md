@@ -66,7 +66,8 @@ scripts/emulator.sh deploy                                # 把工作区的改�
 
   软件包签名仍按 OpenWrt 的公钥校验，换源不影响安全性。
 - **下载缓存**：ImageBuilder 下载过的软件包保存在 Docker 卷 `supacudy-imagebuilder-dl-*` 中，下次直接复用（`docker volume rm` 可清空）。
-- **跳过没变的构建**：`build-packages.sh` 和 `build-image.sh` 会对输入内容算哈希，没变就跳过 SDK / ImageBuilder。需要强制重建时加 `FORCE=1`。模拟器镜像（`HOT_DEPLOY=1`）只看软件包的 Makefile、profile 和脚本：测试开机后会把工作区的文件部署进虚拟机，所以只改文件内容时不用重做镜像。
+- **跳过没变的构建**：`build-packages.sh` 和 `build-image.sh` 会对输入内容算哈希，没变就跳过 SDK / ImageBuilder。需要强制重建时加 `FORCE=1`。模拟器镜像（`HASH_SOURCES=1`）看软件包的源文件、profile 和脚本：升级测试会原样刷入这个镜像，所以软件包有任何改动都要重做。只跑 `tests/emulator/run.sh` 时不用重做，它开机后会把工作区的文件部署进虚拟机。
+- **旧版镜像**：升级测试第一次用到某个旧版时从它的标签构建模拟器镜像，存在 `out/upgrade/`，之后直接复用。发布新版后运行 `tests/upgrade/old-image.sh --save vX.Y.Z`，把刚测过的镜像留给以后的升级测试，省去重建。
 - **api 依赖缓存**：`smoke-test.sh` 第一次把依赖（AdGuard Home、Tailscale 等）装进本地镜像 `supacudy-smoke-deps:<依赖哈希>`，之后只装我们自己的包，几秒跑完。依赖变了会自动重建；`docker image rm` 可清理旧的。
 - **并行测试**：`scripts/test.sh` 先构建一次前端，然后三条链同时跑：打包 → build → api；web-e2e；模拟器（镜像是新的就马上开始，否则等打包完成再出镜像）。模拟器测试分两组在两台虚拟机上同时跑。它们各用各的容器、端口和日志（api 18081，e2e 18080，模拟器 18088–18089 / 12222–12223 / 13000–13001，都只监听 127.0.0.1）。
 - **只跑部分模拟器测试**：开发时用 `tests/emulator/run.sh internet`（可列多个套件，`--keep` 保留虚拟机），几分钟内看到结果；push 前仍要跑完整的 `scripts/test.sh`。
