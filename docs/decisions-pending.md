@@ -9,7 +9,7 @@
 - 远程访问：只做 Tailscale，不做 ZeroTier。
 - 只支持 256MB 闪存的 TR3000，不再提供 128MB 版镜像。
 - 无线国家/地区：默认 CN（出厂默认里设置）。
-- 加密 DNS 默认服务商：阿里 DNS，`https://223.5.5.5/dns-query`（按 IP 访问，不依赖域名解析）。
+- 加密 DNS 默认服务商：阿里 DNS，`https://223.5.5.5/dns-query`（按 IP 访问，不依赖域名解析）。其他内置服务商同样按 IP 访问。
 - VPN：只提供客户端，不做 WireGuard/OpenVPN 服务端和 VPN 级联（已移除 WireGuard 服务端）。
 - IPv6：默认开启；VPN 连接且配置里没有 IPv6 地址时阻止 IPv6 转发。
 - 真机默认 LAN 地址：192.168.200.1。

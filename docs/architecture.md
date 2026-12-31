@@ -78,6 +78,9 @@ uhttpd ── /ubus ── rpcd（会话、ACL 权限）
 ## VPN 与 DNS
 
 - 全局模式 + 自动 DNS 时，dnsmasq 只用 VPN 配置的 DNS（WireGuard 配置里的；OpenVPN 文件里的 `dhcp-option DNS`，以及服务器连上后下发的，由 `/etc/hotplug.d/openvpn/30-supacudy-dns` 交给 `vpn-dns.uc`）。AdGuard Home 仍在最前面过滤。
-- VPN 服务器的域名（如果是域名）在隧道建立前就要解析，所以这一个域名交给出口的 DNS（`server=/域名/出口 DNS`），出口 DNS 变化时由 `/etc/hotplug.d/iface/30-supacudy-vpn-dns` 更新。
+- 加密 DNS 的内置服务商都按 IP 访问：按域名访问要先发一次明文 DNS 查询，很多 VPN 出口会拦截，而 https-dns-proxy 查询超时后会直接退出。自定义地址可以用域名，此时用 223.5.5.5 和 119.29.29.29 解析它。
+- https-dns-proxy 的接口触发器会在 VPN 或出口断开时重新启动它。不用加密 DNS 时，它的配置里没有实例，且 `dnsmasq_config_update` 为 `-`，所以多余的启动不会改动 dnsmasq。
+- 切换 DNS 模式时，VPN 带来的 DNS 服务器和下面的 `supacudy_vpn_dns` 规则一起更新。
+- VPN 服务器的域名（如果是域名）在隧道建立前就要解析，所以在用 VPN 的 DNS、手动 DNS 或加密 DNS 时，这一个域名交给出口的 DNS（`server=/域名/出口 DNS`），出口 DNS 变化时由 `/etc/hotplug.d/iface/30-supacudy-vpn-dns` 更新。
 - 开启断网保护时，加一条 fw4 规则 `supacudy_vpn_dns`：路由器发往 VPN DNS 服务器的 53/853 端口只能走隧道，隧道不在时直接拒绝，不会从普通线路泄露查询的域名（和出口 DNS 相同的地址除外）。
 - 按网站分流：dnsmasq 把网站的地址加入 `inet supacudy_vpnroute` 的 `vpn_dns` 集合；这个集合在规则重新加载时保留，只在网站列表变化时清空。连接、断开、修改 VPN 选项后都会清掉 AdGuard Home 的缓存，让查询重新经过 dnsmasq。

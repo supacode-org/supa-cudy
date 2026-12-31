@@ -101,6 +101,7 @@
         {#if provider === 'custom'}
           <TextField
             label={t('dns.url')}
+            hint={t('dns.url_hint')}
             type="url"
             bind:value={url}
             placeholder="https://dns.example/dns-query"

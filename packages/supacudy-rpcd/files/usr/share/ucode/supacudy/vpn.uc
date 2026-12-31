@@ -379,6 +379,8 @@ function apply_firewall(cur) {
 
 // With automatic DNS, lookups would still go to the upstream network's
 // servers; send them to the profile's servers instead while connected.
+// Whenever dnsmasq does not ask the uplink's servers, the VPN server's name
+// is sent to them (see endpoint_name).
 // Returns whether dnsmasq's settings changed.
 function apply_dns(cur) {
 	let section = null;
@@ -389,25 +391,33 @@ function apply_dns(cur) {
 		return false;
 	const before = join(' ', as_list(cur.get('dhcp', section, 'server')));
 	const previous = as_list(cur.get('supacudy', 'vpn', 'dns_servers'));
-	const kept = filter(as_list(cur.get('dhcp', section, 'server')), (s) => !(s in previous));
+	const mode = cur.get('supacudy', 'dns', 'mode') ?? 'auto';
 	// Everyone shares dnsmasq, so with only some devices on the VPN the
 	// lookups stay on the normal path (its DNS may only work in the tunnel).
-	const auto = (cur.get('supacudy', 'dns', 'mode') ?? 'auto') == 'auto' && route_mode(cur) == 'all';
+	const auto = mode == 'auto' && route_mode(cur) == 'all';
 	const add = auto ? profile_dns(cur) : [];
-	const host = length(add) ? endpoint_name(cur) : null;
+	const replaced = length(add) > 0;
+	const host = replaced || mode != 'auto' ? endpoint_name(cur) : null;
 	if (host)
 		for (let d in uplink_dns())
 			push(add, `/${host}/${d}`);
-	if (length(kept) + length(add))
-		cur.set('dhcp', section, 'server', [ ...kept, ...add ]);
-	else
-		cur.delete('dhcp', section, 'server');
-	if (auto) {
-		if (length(add))
-			cur.set('dhcp', section, 'noresolv', '1');
+	// While https-dns-proxy runs, it keeps the settings it puts back when it
+	// stops in doh_backup_*; they must follow, or old servers would return.
+	const proxied = cur.get('dhcp', section, 'doh_backup_noresolv') != null;
+	for (let option in proxied ? [ 'server', 'doh_backup_server' ] : [ 'server' ]) {
+		const list = [ ...filter(as_list(cur.get('dhcp', section, option)), (s) => !(s in previous)), ...add ];
+		if (length(list))
+			cur.set('dhcp', section, option, list);
 		else
-			cur.delete('dhcp', section, 'noresolv');
+			cur.delete('dhcp', section, option);
 	}
+	const had_replaced = length(filter(previous, (s) => substr(s, 0, 1) != '/')) > 0;
+	if (replaced)
+		cur.set('dhcp', section, 'noresolv', '1');
+	else if (proxied && had_replaced)
+		cur.set('dhcp', section, 'doh_backup_noresolv', '-1');
+	else if (!proxied && (auto || (had_replaced && mode != 'manual')))
+		cur.delete('dhcp', section, 'noresolv');
 	if (length(add))
 		cur.set('supacudy', 'vpn', 'dns_servers', add);
 	else
@@ -866,4 +876,4 @@ function refresh_vpn_dns() {
 	run_later('/etc/init.d/dnsmasq restart; /etc/init.d/firewall reload', 0);
 }
 
-export { methods, ovpn_pushed_dns, refresh_vpn_dns };
+export { methods, apply_dns, apply_firewall, ovpn_pushed_dns, refresh_vpn_dns };

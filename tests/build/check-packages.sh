@@ -125,6 +125,7 @@ check "rpcd: depends on adguardhome" depends_on supacudy-rpcd adguardhome
 check "rpcd: depends on curl for the AdGuard Home API" depends_on supacudy-rpcd curl
 check "rpcd: depends on tailscale" depends_on supacudy-rpcd tailscale
 check "rpcd: AdGuard Home first-boot script is executable" is_exec supacudy-rpcd etc/uci-defaults/92-supacudy-adguard
+check "rpcd: encrypted DNS upgrade script is executable" is_exec supacudy-rpcd etc/uci-defaults/94-supacudy-dns
 check "rpcd: before login only setup_status is readable" \
 	python3 -I -c 'import json, sys
 anon = json.load(open(sys.argv[1])).get("unauthenticated", {})

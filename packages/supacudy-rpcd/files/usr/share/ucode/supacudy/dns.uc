@@ -11,26 +11,32 @@
 import { access } from 'fs';
 import { INVALID, NOT_FOUND, uci, run, run_later, fail, ipv4_to_int } from 'supacudy.util';
 import { CLEAR_CACHE_CMD } from 'supacudy.adguard';
+import { apply_dns, apply_firewall } from 'supacudy.vpn';
 
 const MODES = ['auto', 'manual', 'encrypted'];
 const PROXY = '/etc/init.d/https-dns-proxy';
 const PROXY_PORT = '5053';
+// What the proxy adds to dnsmasq's servers: itself, and names that tell
+// Firefox and iCloud Private Relay not to bypass the router's DNS.
+const PROXY_SERVERS = [ `127.0.0.1#${PROXY_PORT}`, '/mask.icloud.com/', '/mask-h2.icloud.com/', '/use-application-dns.net/' ];
 const SERVERS_MAX = 4;
 const HOSTS_MAX = 128;
 const HOSTNAME_RE = /^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*$/;
 
-// Bootstrap servers resolve the DoH host name itself.
-// The first one is the default. AliDNS is addressed by IP, so it works
-// before any name can be resolved.
+// Addressed by IP: looking up a provider's name first takes a plain DNS
+// query, which many VPN exits drop, and https-dns-proxy exits when it times
+// out. The certificates cover these addresses. The first one is the default.
 const DEFAULT_PROVIDER = 'alidns';
 const PROVIDERS = {
-	alidns: { url: 'https://223.5.5.5/dns-query', bootstrap: '223.5.5.5,223.6.6.6' },
-	cloudflare: { url: 'https://cloudflare-dns.com/dns-query', bootstrap: '1.1.1.1,1.0.0.1' },
-	google: { url: 'https://dns.google/dns-query', bootstrap: '8.8.8.8,8.8.4.4' },
-	quad9: { url: 'https://dns.quad9.net/dns-query', bootstrap: '9.9.9.9,149.112.112.112' },
-	adguard: { url: 'https://dns.adguard-dns.com/dns-query', bootstrap: '94.140.14.14,94.140.15.15' },
-	dnspod: { url: 'https://doh.pub/dns-query', bootstrap: '119.29.29.29,182.254.116.116' }
+	alidns: 'https://223.5.5.5/dns-query',
+	cloudflare: 'https://1.1.1.1/dns-query',
+	google: 'https://8.8.8.8/dns-query',
+	quad9: 'https://9.9.9.9/dns-query',
+	adguard: 'https://94.140.14.14/dns-query',
+	dnspod: 'https://1.12.12.12/dns-query'
 };
+// Only custom addresses may have a name to look up.
+const CUSTOM_BOOTSTRAP = '223.5.5.5,119.29.29.29';
 
 function dnsmasq_section(cur) {
 	let name = null;
@@ -121,13 +127,22 @@ function host_delete(req) {
 // Remove exactly the servers we added, keeping any the user set elsewhere.
 function drop_our_servers(cur, section) {
 	const ours = as_list(cur.get('supacudy', 'dns', 'server'));
-	const kept = filter(as_list(cur.get('dhcp', section, 'server')), (s) => !(s in ours));
+	// The proxy leaves its own entries behind when it had no servers of the
+	// user's to put back, or takes them for the user's when it restarts.
+	cur.delete('dhcp', section, 'doh_server');
+	const kept = filter(as_list(cur.get('dhcp', section, 'server')), (s) => !(s in ours) && !(s in PROXY_SERVERS));
 	if (length(kept))
 		cur.set('dhcp', section, 'server', kept);
 	else
 		cur.delete('dhcp', section, 'server');
 	if (cur.get('supacudy', 'dns', 'mode') == 'manual')
 		cur.delete('dhcp', section, 'noresolv');
+}
+
+function clear_proxy(cur) {
+	cur.foreach('https-dns-proxy', 'https-dns-proxy', (s) => {
+		cur.delete('https-dns-proxy', s['.name']);
+	});
 }
 
 function valid_url(url) {
@@ -154,9 +169,16 @@ function dns_set(req) {
 	}
 
 	// The proxy edits dnsmasq's config itself when it starts and restores it
-	// when it stops, so stop it before touching that config.
-	if (access(PROXY, 'x'))
+	// when it stops, so stop it before touching that config. Its triggers may
+	// still start it afterwards, e.g. when the VPN has just gone down; without
+	// instances and with "-" that leaves dnsmasq alone.
+	if (access(PROXY, 'x')) {
+		const proxy = uci();
+		clear_proxy(proxy);
+		proxy.set('https-dns-proxy', 'config', 'dnsmasq_config_update', '-');
+		proxy.commit('https-dns-proxy');
 		run(`${PROXY} stop; ${PROXY} disable`);
+	}
 
 	const cur = uci();
 	const section = dnsmasq_section(cur);
@@ -167,6 +189,14 @@ function dns_set(req) {
 	drop_our_servers(cur, section);
 
 	cur.set('supacudy', 'dns', 'mode', a.mode);
+	// The servers the VPN brings, and the kill switch's rule for them, depend
+	// on the mode. Before the manual servers, which may be the same ones.
+	const vpn = !!cur.get('supacudy', 'vpn', 'active');
+	if (vpn) {
+		apply_dns(cur);
+		apply_firewall(cur);
+		cur.commit('firewall');
+	}
 	cur.delete('supacudy', 'dns', 'server');
 	if (a.mode == 'manual') {
 		cur.set('supacudy', 'dns', 'server', a.servers);
@@ -176,22 +206,41 @@ function dns_set(req) {
 	if (a.mode == 'encrypted') {
 		cur.set('supacudy', 'dns', 'provider', a.provider);
 		cur.set('supacudy', 'dns', 'url', a.provider == 'custom' ? a.url : '');
-		const p = a.provider == 'custom' ? { url: a.url, bootstrap: '223.5.5.5,119.29.29.29' } : PROVIDERS[a.provider];
-		cur.foreach('https-dns-proxy', 'https-dns-proxy', (s) => {
-			cur.delete('https-dns-proxy', s['.name']);
-		});
+		clear_proxy(cur);
+		cur.set('https-dns-proxy', 'config', 'dnsmasq_config_update', '*');
 		const name = cur.add('https-dns-proxy', 'https-dns-proxy');
-		cur.set('https-dns-proxy', name, 'resolver_url', p.url);
-		cur.set('https-dns-proxy', name, 'bootstrap_dns', p.bootstrap);
+		cur.set('https-dns-proxy', name, 'resolver_url', a.provider == 'custom' ? a.url : PROVIDERS[a.provider]);
+		if (a.provider == 'custom')
+			cur.set('https-dns-proxy', name, 'bootstrap_dns', CUSTOM_BOOTSTRAP);
 		cur.set('https-dns-proxy', name, 'listen_port', PROXY_PORT);
 		cur.commit('https-dns-proxy');
 	}
 	cur.commit('dhcp');
 	cur.commit('supacudy');
-	run_later(a.mode == 'encrypted'
-		? `${PROXY} enable; ${PROXY} restart; ${CLEAR_CACHE_CMD}`
-		: `/etc/init.d/dnsmasq restart; ${CLEAR_CACHE_CMD}`, 1);
+	const restart = a.mode == 'encrypted' ? `${PROXY} enable; ${PROXY} restart` : '/etc/init.d/dnsmasq restart';
+	run_later(`${restart}; ${vpn ? '/etc/init.d/firewall reload; ' : ''}${CLEAR_CACHE_CMD}`, 1);
 	return { applied: true };
+}
+
+// For uci-defaults: settings saved by versions that addressed the providers
+// by name and did not keep the VPN's settings in step with the DNS mode.
+function upgrade() {
+	const cur = uci();
+	if (cur.get('supacudy', 'dns', 'mode') != 'encrypted')
+		return;
+	const url = PROVIDERS[cur.get('supacudy', 'dns', 'provider') ?? DEFAULT_PROVIDER];
+	if (url)
+		cur.foreach('https-dns-proxy', 'https-dns-proxy', (s) => {
+			cur.set('https-dns-proxy', s['.name'], 'resolver_url', url);
+			cur.delete('https-dns-proxy', s['.name'], 'bootstrap_dns');
+		});
+	cur.commit('https-dns-proxy');
+	if (cur.get('supacudy', 'vpn', 'active')) {
+		apply_dns(cur);
+		apply_firewall(cur);
+		for (let c in [ 'dhcp', 'firewall', 'supacudy' ])
+			cur.commit(c);
+	}
 }
 
 const methods = {
@@ -202,4 +251,4 @@ const methods = {
 	host_delete: { args: { id: '' }, call: host_delete }
 };
 
-export { methods };
+export { methods, upgrade };

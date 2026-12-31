@@ -6,7 +6,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=supacudy-rpcd
-PKG_VERSION:=0.5.0
+PKG_VERSION:=0.5.1
 PKG_RELEASE:=1
 
 PKG_LICENSE:=Apache-2.0
@@ -43,6 +43,7 @@ define Package/supacudy-rpcd/install
 	$(INSTALL_DATA) ./files/usr/share/ucode/supacudy/*.uc $(1)/usr/share/ucode/supacudy/
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/92-supacudy-adguard $(1)/etc/uci-defaults/
+	$(INSTALL_BIN) ./files/etc/uci-defaults/94-supacudy-dns $(1)/etc/uci-defaults/
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_DATA) ./files/usr/share/rpcd/acl.d/supacudy.json $(1)/usr/share/rpcd/acl.d/
 	$(INSTALL_DIR) $(1)/usr/libexec/supacudy $(1)/etc/hotplug.d/openvpn $(1)/etc/hotplug.d/iface

@@ -61,6 +61,8 @@ test.describe('dns', () => {
     await page.getByRole('radio', { name: m.dns.mode_encrypted }).check();
     await page.getByLabel(m.dns.provider, { exact: true }).selectOption('custom');
     const field = page.getByLabel(m.dns.url, { exact: true });
+    await expect(page.getByText(m.dns.url_hint)).toBeVisible();
+    await expectPageQuality(page);
     await field.fill('http://dns.example/dns-query');
     await expect(page.getByText(m.dns.url_invalid)).toBeVisible();
     await expect(page.getByRole('button', { name: m.common.apply })).toBeDisabled();

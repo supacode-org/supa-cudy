@@ -567,6 +567,7 @@ const zhCN: MessageShape<typeof en> = {
       dnspod: '腾讯 DNSPod',
     },
     url: 'DoH 地址',
+    url_hint: '建议使用 IP 形式的地址，例如 https://1.1.1.1/dns-query。域名需要先解析，部分 VPN 会拦截这一步。',
     url_invalid: '请输入 https:// 开头的地址，例如 https://dns.example/dns-query。',
     rebind: '重绑定保护',
     rebind_enable: '阻止 DNS 重绑定',

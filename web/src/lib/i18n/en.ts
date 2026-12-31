@@ -565,6 +565,7 @@ const en = {
       dnspod: 'DNSPod (Tencent)',
     },
     url: 'DoH address',
+    url_hint: 'An address with an IP, such as https://1.1.1.1/dns-query, is more reliable. A name must be looked up first, which some VPNs block.',
     url_invalid: 'Enter an https:// address, such as https://dns.example/dns-query.',
     rebind: 'Rebind protection',
     rebind_enable: 'Block DNS rebinding',

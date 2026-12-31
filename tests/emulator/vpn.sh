@@ -112,7 +112,8 @@ check "only the laptop's IPv6 is held back, not everyone's" \
 check "the NAS does not use the tunnel" \
 	"nas=\$($NAS ip -4 -o addr show dev eth0 | sed -n 's/.* inet \([0-9.]*\).*/\1/p') &&
 	 ip route get 10.250.30.1 from \$nas iif br-lan | grep -q 'dev eth0' && $NAS ping -c1 -W2 10.250.2.2"
-eventually "the profile's DNS is not forced on everyone" "! grep -q '^server=10.250.2.3$' $DNSMASQ_CONF"
+eventually "the profile's DNS is not forced on everyone, who use the uplink's again" \
+	"! grep -q '^server=10.250.2.3$' $DNSMASQ_CONF && ! grep -q '^no-resolv$' $DNSMASQ_CONF"
 check "the kill switch is turned on for the laptop only" "$(options true false selected "\"$LAPTOP_MAC\"")"
 check "the server goes away again" "$SERVER ip link set wg0 down"
 eventually "the laptop is cut off while the NAS stays online" \
@@ -154,11 +155,104 @@ check "all devices use the VPN once more" "$(options false true all)"
 eventually "the routes return to the main table" \
 	"ip route show default | grep -q 'dev vpn' && ! ip rule | grep -q 'fwmark 0x100' && ! nft list table inet supacudy_vpnroute 2>/dev/null | grep -q vpn_macs"
 
+# Encrypted DNS together with the VPN and its kill switch.
+dns() {
+	echo "ubus call supacudy dns_set '{\"mode\":\"$1\",\"servers\":[${3:-}],\"provider\":\"${2:-}\",\"url\":\"\"}' | grep -q applied"
+}
+SETTLED="! pgrep -f '[c]lear_cache()'"
+check "a DNS server inside the tunnel and the kill switch are set" \
+	"uci set supacudy.$VPN_ID.dns=10.250.30.53 && uci commit supacudy && $(options true false) &&
+	 [ \"\$(uci get firewall.supacudy_vpn_dns.dest_ip)\" = 10.250.30.53 ]"
+eventually "that change is fully applied" "$SETTLED"
+check "encrypted DNS is chosen while connected" "$(dns encrypted quad9)"
+eventually "the VPN's DNS server and its firewall rule are dropped" \
+	"! uci -q get firewall.supacudy_vpn_dns && ! nft list chain inet fw4 output_wan | grep -q 10.250.30.53 &&
+	 grep -q '^server=127.0.0.1#5053$' $DNSMASQ_CONF && grep -q '^no-resolv$' $DNSMASQ_CONF &&
+	 ! grep -q 10.250.30.53 $DNSMASQ_CONF && $SETTLED"
+
+# Many VPN exits drop DNS to any server but their own. The proxy runs as
+# "nobody", so its plain lookups can be told apart from everyone else's.
+check "the VPN's exit drops plain DNS" \
+	"$SERVER nft add table ip emu_exit &&
+	 $SERVER nft add chain ip emu_exit forward '{ type filter hook forward priority 0; policy accept; }' &&
+	 $SERVER nft add rule ip emu_exit forward iifname wg0 meta l4proto '{ tcp, udp }' th dport 53 drop &&
+	 nft add table inet emu_plain &&
+	 nft add chain inet emu_plain out '{ type filter hook output priority 0; policy accept; }' &&
+	 nft add rule inet emu_plain out meta skuid nobody meta l4proto '{ tcp, udp }' th dport 53 counter"
+check "the proxy sends no plain lookups and keeps running" \
+	"/etc/init.d/https-dns-proxy restart; sleep 2; before=\$(pgrep -f '[h]ttps-dns-proxy -r'); sleep 14;
+	 [ -n \"\$before\" ] && [ \"\$(pgrep -f '[h]ttps-dns-proxy -r')\" = \"\$before\" ] &&
+	 nft list chain inet emu_plain out | grep -q 'counter packets 0 '"
+check "the exit lets DNS through again" "$SERVER nft delete table ip emu_exit; nft delete table inet emu_plain"
+
+# The server's name is known only to the uplink's DNS server, a temporary one
+# in the upstream namespace; HTTPS and all other DNS on the bare uplink fail,
+# so the DoH provider cannot be reached until the tunnel is up.
+vm 'cat > /tmp/emu-named.sh' <<-'EOF'
+	# Its own interface: the scenario's DNS server answers on the others.
+	ip netns exec upstream ip link add named0 type veth peer name named1
+	ip netns exec upstream ip addr add 10.250.14.53/32 dev named0
+	ip netns exec upstream ip link set named0 up
+	ip netns exec upstream ip link set named1 up
+	ip route add 10.250.14.53/32 via 10.250.10.2
+	(ip netns exec upstream dnsmasq --keep-in-foreground --conf-file=/dev/null --no-resolv --no-hosts --bind-interfaces \
+		--listen-address=10.250.14.53 --except-interface=lo --address=/wg.emu.test/10.250.10.2 --local=/wg.emu.test/ \
+		--pid-file=/tmp/emu-named.pid >/dev/null 2>&1 </dev/null &)
+	nft -f - <<-'NFT'
+		table inet emu_offline {
+			chain out {
+				type filter hook output priority 0; policy accept;
+				oifname "eth0" meta l4proto { tcp, udp } th dport { 53, 443 } drop
+			}
+		}
+	NFT
+	uci add_list dhcp.@dnsmasq[0].rebind_domain=wg.emu.test
+	uci commit dhcp
+	uci set network.emu_uplink.dns=10.250.14.53
+	uci commit network
+	uci set "supacudy.$1.endpoint_host=wg.emu.test"
+	uci commit supacudy
+	/etc/init.d/network reload
+EOF
+check "the VPN server is named and the bare uplink blocks DoH" \
+	"sh /tmp/emu-named.sh $VPN_ID && sleep 3 && nslookup wg.emu.test 10.250.14.53 | grep -q 10.250.10.2 &&
+	 nft list table inet emu_offline"
+check "reconnecting with encrypted DNS is accepted" "ubus call supacudy vpn_connect '{\"id\":\"$VPN_ID\"}' | grep -q applied"
+eventually "only the VPN server's name goes to the uplink's DNS" \
+	"grep -q '^server=/wg.emu.test/10.250.14.53$' $DNSMASQ_CONF && grep -q '^server=127.0.0.1#5053$' $DNSMASQ_CONF &&
+	 ! grep -q '^server=10.250.14.53$' $DNSMASQ_CONF && $SETTLED"
+eventually "the tunnel comes up although DoH only works through it" \
+	"[ \"\$(wg show vpn latest-handshakes | cut -f2)\" -gt 0 ] && wg show vpn endpoints | grep -q 10.250.10.2"
+eventually "LAN devices are online through it" "$LAPTOP ping -c1 -W2 10.250.30.1"
+check "the tunnel is rebuilt" "ifdown vpn; sleep 1; ifup vpn"
+eventually "it comes up again" "[ \"\$(wg show vpn latest-handshakes | cut -f2)\" -gt 0 ] && $LAPTOP ping -c1 -W2 10.250.30.1"
+
+check "manual DNS is chosen while connected" "$(dns manual '' '"10.250.2.3"')"
+eventually "the manual server is asked, except for the VPN server's name" \
+	"grep -q '^server=10.250.2.3$' $DNSMASQ_CONF && grep -q '^no-resolv$' $DNSMASQ_CONF &&
+	 grep -q '^server=/wg.emu.test/10.250.14.53$' $DNSMASQ_CONF && ! grep -q '127.0.0.1#5053' $DNSMASQ_CONF"
+check "automatic DNS is chosen while connected" "$(dns auto)"
+eventually "the VPN's DNS server and its firewall rule are back" \
+	"grep -q '^server=10.250.30.53$' $DNSMASQ_CONF && grep -q '^no-resolv$' $DNSMASQ_CONF &&
+	 ! grep -q '^server=10.250.2.3$' $DNSMASQ_CONF &&
+	 [ \"\$(uci get firewall.supacudy_vpn_dns.dest_ip)\" = 10.250.30.53 ] &&
+	 nft list chain inet fw4 output_wan | grep -q 10.250.30.53 && $SETTLED"
+check "encrypted DNS is chosen once more" "$(dns encrypted quad9)"
+eventually "encrypted DNS is in use" "grep -q '^server=127.0.0.1#5053$' $DNSMASQ_CONF && $SETTLED"
+
 check "disconnecting is accepted" "ubus call supacudy vpn_disconnect | grep -q applied"
 check "the IPv6 block is lifted" "! uci -q get firewall.supacudy_vpn_no6 && ubus call supacudy vpn_get | grep -q '\"ipv6\": null'"
 eventually "the tunnel, its DNS and its firewall changes are gone" \
 	"! ip link show vpn && ! uci -q get network.vpn && ! grep -q '^server=10.250.2.3$' $DNSMASQ_CONF &&
 	 ! uci show firewall | grep -v '^firewall\\.supacudy_wan_' | grep -q \"enabled='0'\" && ! uci -q get firewall.supacudy_vpn_lan"
+check "automatic DNS is chosen after disconnecting" "$(dns auto)"
+eventually "nothing of the VPN or the proxy is left in dnsmasq's settings" \
+	"! grep -q '^no-resolv$' $DNSMASQ_CONF && ! uci show dhcp | grep -q 'wg.emu.test/\|10.250.30.53\|#5053\|mask.icloud.com\|doh_' && $SETTLED"
+check "the emulated network is restored" \
+	"kill \$(cat /tmp/emu-named.pid); nft delete table inet emu_offline; ip route del 10.250.14.53/32;
+	 $SERVER ip link del named0;
+	 uci del_list dhcp.@dnsmasq[0].rebind_domain=wg.emu.test; uci commit dhcp; uci delete network.emu_uplink.dns; uci commit network;
+	 /etc/init.d/network reload; /etc/init.d/dnsmasq restart"
 eventually "LAN devices use the WAN directly again" \
 	"$LAPTOP ping -c1 -W2 10.250.2.2 && ! ip route get 10.250.30.1 | grep -q 'dev vpn'"
 check "the profile is deleted" \

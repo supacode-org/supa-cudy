@@ -1,0 +1,8 @@
+#!/bin/sh
+# Copyright 2026 Supa Cudy contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Brings encrypted DNS settings saved by older versions up to date.
+
+ucode -e "import { upgrade } from 'supacudy.dns'; upgrade();"
+exit 0
